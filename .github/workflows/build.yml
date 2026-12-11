@@ -1,3 +1,4 @@
+
 name: Build Warehouse HSR APK
 
 on:
@@ -7,7 +8,7 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - uses: actions/checkout@v4
@@ -16,47 +17,24 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
 
-      - name: Create Android app
+      - name: Prepare Android SDK
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          MANAGER=$(find "$SDK/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)
+          test -n "$MANAGER"
+          yes | "$MANAGER" --licenses > /dev/null || true
+          "$MANAGER" "platforms;android-34" "build-tools;34.0.0"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+
+      - name: Create Android Project
         run: |
           mkdir -p app/src/main/java/com/warehouse/hsr
           mkdir -p app/src/main/res/drawable
-
-          echo "rootProject.name = 'WarehouseHSR'
-          include ':app'" > settings.gradle
-
-          cat > build.gradle <<'EOF'
-          plugins {
-              id 'com.android.application' version '8.5.2' apply false
-          }
-          EOF
-
-          cat > app/build.gradle <<'EOF'
-          plugins {
-              id 'com.android.application'
-          }
-          android {
-              namespace 'com.warehouse.hsr'
-              compileSdk 34
-              defaultConfig {
-                  applicationId 'com.warehouse.hsr'
-                  minSdk 23
-                  targetSdk 34
-                  versionCode 1
-                  versionName '1.0'
-              }
-          }
-          repositories {
-              google()
-              mavenCentral()
-          }
-          dependencies {
-              implementation 'androidx.browser:browser:1.8.0'
-          }
-          EOF
 
           cat > settings.gradle <<'EOF'
           pluginManagement {
@@ -66,26 +44,73 @@ jobs:
                   gradlePluginPortal()
               }
           }
+          dependencyResolutionManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
           rootProject.name = 'WarehouseHSR'
           include ':app'
           EOF
 
-          echo 'android.useAndroidX=true' > gradle.properties
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.5.2' apply false
+          }
+          EOF
+
+          cat > gradle.properties <<'EOF'
+          android.useAndroidX=true
+          org.gradle.jvmargs=-Xmx2048m
+          EOF
+
+          cat > app/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'com.warehouse.hsr'
+              compileSdk 34
+
+              defaultConfig {
+                  applicationId 'com.warehouse.hsr'
+                  minSdk 23
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+          }
+
+          dependencies {
+              implementation 'androidx.browser:browser:1.8.0'
+          }
+          EOF
 
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
               <uses-permission android:name="android.permission.INTERNET"/>
+
               <application
                   android:label="Warehouse HSR"
                   android:icon="@drawable/logo"
+                  android:allowBackup="false"
+                  android:usesCleartextTraffic="false"
                   android:theme="@android:style/Theme.Material.NoActionBar">
-                  <activity android:name=".MainActivity"
+
+                  <activity
+                      android:name=".MainActivity"
                       android:exported="true">
+
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN"/>
                           <category android:name="android.intent.category.LAUNCHER"/>
                       </intent-filter>
+
                   </activity>
+
               </application>
           </manifest>
           EOF
@@ -96,46 +121,70 @@ jobs:
           import android.app.Activity;
           import android.os.Bundle;
           import android.net.Uri;
+          import android.content.Intent;
           import androidx.browser.customtabs.CustomTabsIntent;
 
           public class MainActivity extends Activity {
+
               @Override
               public void onCreate(Bundle state) {
                   super.onCreate(state);
-                  new CustomTabsIntent.Builder()
-                      .setShowTitle(true)
-                      .build()
-                      .launchUrl(this, Uri.parse(
-                      "https://eltard-fein.kerokhrba1.workers.dev/"));
+
+                  Uri url = Uri.parse(
+                      "https://eltard-fein.kerokhrba1.workers.dev/"
+                  );
+
+                  try {
+                      new CustomTabsIntent.Builder()
+                          .setShowTitle(true)
+                          .build()
+                          .launchUrl(this, url);
+                  } catch (Exception e) {
+                      startActivity(
+                          new Intent(Intent.ACTION_VIEW, url)
+                      );
+                  }
+
                   finish();
               }
           }
           EOF
 
           cat > app/src/main/res/drawable/logo.xml <<'EOF'
-          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+          <vector
+              xmlns:android="http://schemas.android.com/apk/res/android"
               android:width="108dp"
               android:height="108dp"
               android:viewportWidth="108"
               android:viewportHeight="108">
-              <path android:fillColor="#111111"
+
+              <path
+                  android:fillColor="#101010"
                   android:pathData="M0,0H108V108H0Z"/>
-              <path android:fillColor="#D4AF37"
-                  android:pathData="M15,43L54,17L93,43V91H15Z"/>
-              <path android:fillColor="#111111"
-                  android:pathData="M28,48H80V91H28Z"/>
-              <path android:fillColor="#D4AF37"
-                  android:pathData="M34,55H74V63H34ZM34,69H74V77H34ZM34,83H74V91H34Z"/>
+
+              <path
+                  android:fillColor="#D4AF37"
+                  android:pathData="M12,43L54,15L96,43V94H12Z"/>
+
+              <path
+                  android:fillColor="#101010"
+                  android:pathData="M25,48H83V94H25Z"/>
+
+              <path
+                  android:fillColor="#D4AF37"
+                  android:pathData="M32,54H76V63H32ZM32,68H76V77H32ZM32,82H76V91H32Z"/>
+
           </vector>
           EOF
 
       - name: Build APK
         run: |
-          sdkmanager "platforms;android-34" "build-tools;34.0.0"
-          gradle assembleDebug
+          gradle assembleDebug --no-daemon --stacktrace
           cp app/build/outputs/apk/debug/app-debug.apk Warehouse-HSR.apk
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
           name: Warehouse-HSR
           path: Warehouse-HSR.apk
+          if-no-files-found: error
